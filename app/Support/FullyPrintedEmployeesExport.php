@@ -22,6 +22,14 @@ class FullyPrintedEmployeesExport
 
     public const NOT_DELIVERED_FILENAME = 'العائلات-المطبوعة-غير-المسلمة.xlsx';
 
+    public const APPROVED_NOT_PRINTED_STATUS = 'مقبول ولم يُطبع';
+
+    public const APPROVED_NOT_PRINTED_FILENAME = 'المقبولين-غير-المطبوعين.xlsx';
+
+    public const APPROVED_NOT_PRINTED_SHEET_TITLE = 'مقبول غير مطبوع';
+
+    public const SHEET_TITLE = 'العائلات المطبوعة';
+
     /**
      * @return list<string>
      */
@@ -50,13 +58,16 @@ class FullyPrintedEmployeesExport
             ->all();
     }
 
-    public static function binary(Builder|Collection|null $employees = null, string $status = self::STATUS): string
-    {
+    public static function binary(
+        Builder|Collection|null $employees = null,
+        string $status = self::STATUS,
+        string $sheetTitle = self::SHEET_TITLE,
+    ): string {
         $spreadsheet = new Spreadsheet;
         $spreadsheet->getDefaultStyle()->getFont()->setName('Tahoma')->setSize(11);
 
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('العائلات المطبوعة');
+        $sheet->setTitle($sheetTitle);
         $sheet->setRightToLeft(true);
 
         foreach (self::headings() as $index => $heading) {
@@ -103,8 +114,9 @@ class FullyPrintedEmployeesExport
         Builder|Collection|null $employees = null,
         string $status = self::STATUS,
         string $filename = self::FILENAME,
+        string $sheetTitle = self::SHEET_TITLE,
     ): StreamedResponse {
-        $binary = self::binary($employees, $status);
+        $binary = self::binary($employees, $status, $sheetTitle);
 
         return response()->streamDownload(
             function () use ($binary): void {

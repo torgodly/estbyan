@@ -133,6 +133,22 @@ class Employee extends Model
             );
     }
 
+    /**
+     * Latest submitted form is approved but the employee card is not marked as printed yet.
+     *
+     * @param  Builder<Employee>  $query
+     * @return Builder<Employee>
+     */
+    public function scopeApprovedAwaitingPrint(Builder $query): Builder
+    {
+        return $query
+            ->whereNull('card_printed_at')
+            ->whereHas(
+                'latestSubmittedRegistration',
+                fn (Builder $registrationQuery) => $registrationQuery->where('status', RegistrationStatus::Approved),
+            );
+    }
+
     public function familyCardsCount(): int
     {
         $beneficiariesCount = $this->latestSubmittedRegistration?->beneficiaries_count
