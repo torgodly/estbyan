@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Support\FullyPrintedEmployeesExport;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 it('hides the fully printed report from reviewers and delivery accounts', function () {
     $reviewer = User::factory()->reviewer()->create();
@@ -148,4 +149,83 @@ it('exports only fully printed families that were not delivered yet', function (
         ->and($sheet->getCell('A3')->getValue())->toBeNull();
 
     @unlink($temp);
+});
+
+/**
+ * @return array{early: Employee, inside: Employee, late: Employee}
+ */
+function fullyPrintedEmployeesAcrossTheMorning(): array
+{
+    // Libya time is UTC+2, so 10:15 in Tripoli is stored as 08:15 UTC.
+    return [
+        'early' => Employee::factory()->create([
+            'full_name' => 'طبع قبل الفترة',
+            'employee_number' => '000001',
+            'card_printed_at' => '2026-11-09 06:30:00',
+        ]),
+        'inside' => Employee::factory()->create([
+            'full_name' => 'طبع داخل الفترة',
+            'employee_number' => '000002',
+            'card_printed_at' => '2026-11-09 08:15:00',
+        ]),
+        'late' => Employee::factory()->create([
+            'full_name' => 'طبع بعد الفترة',
+            'employee_number' => '000003',
+            'card_printed_at' => '2026-11-09 10:00:00',
+        ]),
+    ];
+}
+
+/**
+ * @return list<string|null>
+ */
+function exportedEmployeeNumbers(StreamedResponse $response): array
+{
+    ob_start();
+    $response->sendContent();
+    $temp = tempnam(sys_get_temp_dir(), 'fully-printed-filtered-');
+    file_put_contents($temp, ob_get_clean());
+
+    $sheet = IOFactory::load($temp)->getActiveSheet();
+    @unlink($temp);
+
+    $numbers = [];
+
+    for ($row = 2; $sheet->getCell("A{$row}")->getValue() !== null; $row++) {
+        $numbers[] = (string) $sheet->getCell("A{$row}")->getValue();
+    }
+
+    return $numbers;
+}
+
+it('filters fully printed families by a from and to time in Libya time', function () {
+    $employees = fullyPrintedEmployeesAcrossTheMorning();
+
+    $this->actingAs(User::factory()->hr()->create());
+
+    Livewire::test(FullyPrintedInsuranceCardsReport::class)
+        ->filterTable('card_printed_at', [
+            'printed_from' => '2026-11-09 10:00:00',
+            'printed_until' => '2026-11-09 11:00:00',
+        ])
+        ->assertCanSeeTableRecords([$employees['inside']])
+        ->assertCanNotSeeTableRecords([$employees['early'], $employees['late']]);
+});
+
+it('exports only the families inside the selected time filter', function () {
+    fullyPrintedEmployeesAcrossTheMorning();
+
+    $this->actingAs(User::factory()->hr()->create());
+
+    $page = Livewire::test(FullyPrintedInsuranceCardsReport::class)
+        ->filterTable('card_printed_at', [
+            'printed_from' => '2026-11-09 10:00:00',
+            'printed_until' => '2026-11-09 11:00:00',
+        ]);
+
+    $page->callAction('exportExcel')
+        ->assertFileDownloaded(FullyPrintedEmployeesExport::FILENAME);
+
+    expect(exportedEmployeeNumbers($page->instance()->exportExcel()))->toBe(['000002'])
+        ->and(exportedEmployeeNumbers($page->instance()->exportNotDeliveredExcel()))->toBe(['000002']);
 });
