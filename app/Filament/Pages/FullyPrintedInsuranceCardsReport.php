@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Widgets\FullyPrintedCardsStatsOverview;
 use App\Models\Employee;
 use App\Models\User;
 use App\Support\FullyPrintedEmployeesExport;
@@ -50,6 +51,27 @@ class FullyPrintedInsuranceCardsReport extends Page implements HasTable
     public function getSubheading(): string|Htmlable|null
     {
         return 'عائلات اكتملت طباعة بطاقة الموظف وكل أفراد العائلة.';
+    }
+
+    protected function getHeaderWidgets(): array
+    {
+        return [
+            FullyPrintedCardsStatsOverview::class,
+        ];
+    }
+
+    /**
+     * Pass the table filters and search to the stats widget so its totals match the table.
+     *
+     * @return array{tableFilters: array<string, mixed>|null, tableSearch: string|null, tableColumnSearches: array<string, mixed>}
+     */
+    public function getWidgetData(): array
+    {
+        return [
+            'tableFilters' => $this->tableFilters,
+            'tableSearch' => $this->tableSearch,
+            'tableColumnSearches' => $this->tableColumnSearches,
+        ];
     }
 
     protected function getHeaderActions(): array

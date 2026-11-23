@@ -3,6 +3,7 @@
 use App\Enums\BeneficiaryRelationship;
 use App\Enums\CardDeliveryRecipient;
 use App\Filament\Pages\FullyPrintedInsuranceCardsReport;
+use App\Filament\Widgets\FullyPrintedCardsStatsOverview;
 use App\Models\Beneficiary;
 use App\Models\Employee;
 use App\Models\MedicalRegistration;
@@ -31,6 +32,7 @@ it('lets hr open the fully printed report with excel export', function () {
     Livewire::test(FullyPrintedInsuranceCardsReport::class)
         ->assertSuccessful()
         ->assertSee('تقرير العائلات المطبوعة بالكامل')
+        ->assertSeeLivewire(FullyPrintedCardsStatsOverview::class)
         ->assertActionVisible('exportExcel');
 });
 
@@ -228,4 +230,36 @@ it('exports only the families inside the selected time filter', function () {
 
     expect(exportedEmployeeNumbers($page->instance()->exportExcel()))->toBe(['000002'])
         ->and(exportedEmployeeNumbers($page->instance()->exportNotDeliveredExcel()))->toBe(['000002']);
+});
+
+it('shows the total printed cards for employees and family members', function () {
+    $twoMembers = MedicalRegistration::factory()->submitted()->create();
+    $twoMembers->employee->update(['workplace' => 'tripoli']);
+    $twoMembers->employee->markCardPrinted();
+    Beneficiary::factory()->count(2)->create([
+        'medical_registration_id' => $twoMembers->id,
+        'relationship' => BeneficiaryRelationship::Son,
+    ])->each->markCardPrinted();
+
+    $alone = MedicalRegistration::factory()->submitted()->create();
+    $alone->employee->update(['workplace' => 'benghazi']);
+    $alone->employee->markCardPrinted();
+
+    $partial = MedicalRegistration::factory()->submitted()->create();
+    $partial->employee->markCardPrinted();
+    Beneficiary::factory()->create([
+        'medical_registration_id' => $partial->id,
+        'relationship' => BeneficiaryRelationship::Father,
+        'card_printed_at' => null,
+    ]);
+
+    $this->actingAs(User::factory()->hr()->create());
+
+    Livewire::test(FullyPrintedCardsStatsOverview::class)
+        ->assertSeeInOrder(['إجمالي البطاقات المطبوعة', '4', 'بطاقات الموظفين', '2', 'بطاقات أفراد العائلة', '2']);
+
+    Livewire::test(FullyPrintedCardsStatsOverview::class, [
+        'tableFilters' => ['workplace' => ['value' => 'benghazi']],
+    ])
+        ->assertSeeInOrder(['إجمالي البطاقات المطبوعة', '1', 'بطاقات الموظفين', '1', 'بطاقات أفراد العائلة', '0']);
 });
