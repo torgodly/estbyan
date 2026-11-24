@@ -4,6 +4,7 @@ namespace App\Rules;
 
 use App\Models\Beneficiary;
 use App\Models\Employee;
+use App\Models\FamilyMemberAddition;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 
@@ -16,6 +17,7 @@ class UniqueBeneficiaryNationalId implements ValidationRule
         public readonly ?int $ignoreRegistrationId = null,
         public readonly ?string $employeeNationalId = null,
         public readonly array $siblingNationalIds = [],
+        public readonly ?int $ignoreAdditionId = null,
     ) {}
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
@@ -66,6 +68,8 @@ class UniqueBeneficiaryNationalId implements ValidationRule
             ->first();
 
         if ($existing === null) {
+            $this->failWhenAwaitingApprovalElsewhere($nationalId, $fail);
+
             return;
         }
 
@@ -74,6 +78,37 @@ class UniqueBeneficiaryNationalId implements ValidationRule
         $fail($owner
             ? "هذا الرقم الوطني مسجّل بالفعل ضمن عائلة {$owner}."
             : 'هذا الرقم الوطني مسجّل بالفعل كمستفيد لموظف آخر.');
+    }
+
+    /**
+     * A family member added after approval in another family still holds
+     * their national ID while it waits for review.
+     */
+    protected function failWhenAwaitingApprovalElsewhere(string $nationalId, Closure $fail): void
+    {
+        $addition = FamilyMemberAddition::query()
+            ->outstanding()
+            ->with('medicalRegistration')
+            ->where('national_id', $nationalId)
+            ->when(
+                $this->ignoreRegistrationId !== null,
+                fn ($query) => $query->where('medical_registration_id', '!=', $this->ignoreRegistrationId),
+            )
+            ->when(
+                $this->ignoreAdditionId !== null,
+                fn ($query) => $query->whereKeyNot($this->ignoreAdditionId),
+            )
+            ->first();
+
+        if ($addition === null) {
+            return;
+        }
+
+        $owner = $addition->medicalRegistration?->full_name;
+
+        $fail($owner
+            ? "هذا الرقم الوطني مضاف بالفعل ضمن عائلة {$owner} وبانتظار المراجعة."
+            : 'هذا الرقم الوطني مضاف بالفعل لموظف آخر وبانتظار المراجعة.');
     }
 
     /**

@@ -54,6 +54,8 @@ use Illuminate\Support\Str;
     'family_status_document_path',
     'employee_photo_path',
     'submitted_at',
+    'family_additions_opened_at',
+    'family_additions_opened_by',
 ])]
 class MedicalRegistration extends Model
 {
@@ -68,6 +70,7 @@ class MedicalRegistration extends Model
             'consent_at' => 'datetime',
             'submitted_at' => 'datetime',
             'reviewed_at' => 'datetime',
+            'family_additions_opened_at' => 'datetime',
             'status' => RegistrationStatus::class,
             'gender' => Gender::class,
             'marital_status' => MaritalStatus::class,
@@ -141,6 +144,29 @@ class MedicalRegistration extends Model
     public function beneficiaries(): HasMany
     {
         return $this->hasMany(Beneficiary::class);
+    }
+
+    public function familyMemberAdditions(): HasMany
+    {
+        return $this->hasMany(FamilyMemberAddition::class)->orderBy('id');
+    }
+
+    public function familyAdditionsOpenedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'family_additions_opened_by');
+    }
+
+    /**
+     * An approved employee was allowed to add missing family members.
+     */
+    public function familyAdditionsAreOpen(): bool
+    {
+        return $this->isApproved() && $this->family_additions_opened_at !== null;
+    }
+
+    public function hasPendingFamilyAdditions(): bool
+    {
+        return $this->familyMemberAdditions()->pending()->exists();
     }
 
     /**

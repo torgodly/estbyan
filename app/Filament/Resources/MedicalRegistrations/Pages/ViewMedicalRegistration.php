@@ -7,6 +7,7 @@ use App\Filament\Resources\MedicalRegistrations\MedicalRegistrationResource;
 use App\Filament\Resources\PendingReviews\PendingReviewResource;
 use App\Models\Beneficiary;
 use App\Models\User;
+use App\Services\FamilyAdditionService;
 use App\Services\FamilyMemberDeleter;
 use App\Services\InsuranceCardPrintMarker;
 use App\Services\ReferenceCardGenerator;
@@ -131,6 +132,42 @@ class ViewMedicalRegistration extends ViewRecord
 
                     $this->record->refresh()->loadMissing(['employee', 'beneficiaries', 'reviewer', 'reviewLogs.user']);
                 }),
+            Action::make('openFamilyAdditions')
+                ->label('السماح بإضافة أفراد عائلة')
+                ->icon(Heroicon::OutlinedUserPlus)
+                ->color('warning')
+                ->visible(fn (): bool => $this->canManageFamilyAdditions()
+                    && $this->record->isApproved()
+                    && ! $this->record->familyAdditionsAreOpen())
+                ->requiresConfirmation()
+                ->modalHeading('السماح للموظف بإضافة أفراد عائلة')
+                ->modalDescription('يبقى الطلب معتمداً كما هو. يستطيع الموظف إضافة أفراد جدد فقط، ويُراجع كل فرد على حدة.')
+                ->action(function (FamilyAdditionService $service): void {
+                    abort_unless($this->canManageFamilyAdditions(), 403);
+
+                    $user = Auth::user();
+                    assert($user instanceof User);
+
+                    $service->open($this->record, $user);
+
+                    Notification::make()->title('يمكن للموظف الآن إضافة أفراد العائلة')->success()->send();
+                    $this->record->refresh();
+                }),
+            Action::make('closeFamilyAdditions')
+                ->label('إيقاف إضافة أفراد العائلة')
+                ->icon(Heroicon::OutlinedLockClosed)
+                ->color('gray')
+                ->visible(fn (): bool => $this->canManageFamilyAdditions() && $this->record->familyAdditionsAreOpen())
+                ->requiresConfirmation()
+                ->modalDescription('ما أُرسل للمراجعة يبقى كما هو، وما لم يُرسل يبقى محفوظاً لحين إعادة الفتح.')
+                ->action(function (FamilyAdditionService $service): void {
+                    abort_unless($this->canManageFamilyAdditions(), 403);
+
+                    $service->close($this->record);
+
+                    Notification::make()->title('تم إيقاف إضافة أفراد العائلة')->success()->send();
+                    $this->record->refresh();
+                }),
             Action::make('viewEmployee')
                 ->label('ملف الموظف')
                 ->icon('heroicon-o-user')
@@ -221,6 +258,11 @@ class ViewMedicalRegistration extends ViewRecord
         return Beneficiary::queryWithCancelled()
             ->where('medical_registration_id', $this->getRecord()->getKey())
             ->find($arguments['beneficiary'] ?? null);
+    }
+
+    public function canManageFamilyAdditions(): bool
+    {
+        return User::authenticatedCanAccessFullAdmin();
     }
 
     public function canManageInsuranceCards(): bool
