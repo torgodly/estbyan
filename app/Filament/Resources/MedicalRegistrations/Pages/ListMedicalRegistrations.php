@@ -43,6 +43,7 @@ class ListMedicalRegistrations extends ListRecords
             FullyPrintedEmployeesExport::APPROVED_NOT_PRINTED_STATUS,
             FullyPrintedEmployeesExport::APPROVED_NOT_PRINTED_FILENAME,
             FullyPrintedEmployeesExport::APPROVED_NOT_PRINTED_SHEET_TITLE,
+            withReferenceNumber: true,
         );
     }
 

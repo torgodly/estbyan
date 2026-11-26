@@ -33,16 +33,22 @@ class FullyPrintedEmployeesExport
     /**
      * @return list<string>
      */
-    public static function headings(): array
+    public static function headings(bool $withReferenceNumber = false): array
     {
-        return ['الرقم الوظيفي', 'الاسم', 'الإدارة', 'المكتب', 'الحالة'];
+        $headings = ['الرقم الوظيفي', 'الاسم', 'الإدارة', 'المكتب', 'الحالة'];
+
+        if ($withReferenceNumber) {
+            $headings[] = 'الرقم المرجعي';
+        }
+
+        return $headings;
     }
 
     /**
      * @param  Builder<Employee>|Collection<int, Employee>|null  $employees
      *                                                                       The employee number identifies each family, so the sheet can be matched back later
      *                                                                       (e.g. to mark the families as delivered).
-     * @return list<array{employee_number: string, name: string, workplace: string, office: string, status: string}>
+     * @return list<array{employee_number: string, name: string, workplace: string, office: string, status: string, reference_number: string}>
      */
     public static function rows(Builder|Collection|null $employees = null, string $status = self::STATUS): array
     {
@@ -53,6 +59,7 @@ class FullyPrintedEmployeesExport
                 'workplace' => $employee->workplaceLabel() ?? '—',
                 'office' => $employee->officeLabel() ?? '—',
                 'status' => $status,
+                'reference_number' => $employee->latestSubmittedRegistration?->reference_number ?? '—',
             ])
             ->values()
             ->all();
@@ -62,6 +69,7 @@ class FullyPrintedEmployeesExport
         Builder|Collection|null $employees = null,
         string $status = self::STATUS,
         string $sheetTitle = self::SHEET_TITLE,
+        bool $withReferenceNumber = false,
     ): string {
         $spreadsheet = new Spreadsheet;
         $spreadsheet->getDefaultStyle()->getFont()->setName('Tahoma')->setSize(11);
@@ -70,16 +78,19 @@ class FullyPrintedEmployeesExport
         $sheet->setTitle($sheetTitle);
         $sheet->setRightToLeft(true);
 
-        foreach (self::headings() as $index => $heading) {
+        $headings = self::headings($withReferenceNumber);
+        $lastColumn = chr(ord('A') + count($headings) - 1);
+
+        foreach ($headings as $index => $heading) {
             $sheet->setCellValueExplicit(chr(ord('A') + $index).'1', $heading, DataType::TYPE_STRING);
         }
 
-        $sheet->getStyle('A1:E1')->getFont()->setBold(true);
-        $sheet->getStyle('A1:E1')->getFill()
+        $sheet->getStyle("A1:{$lastColumn}1")->getFont()->setBold(true);
+        $sheet->getStyle("A1:{$lastColumn}1")->getFill()
             ->setFillType(Fill::FILL_SOLID)
             ->getStartColor()
             ->setRGB('1E3A5F');
-        $sheet->getStyle('A1:E1')->getFont()->getColor()->setRGB('FFFFFF');
+        $sheet->getStyle("A1:{$lastColumn}1")->getFont()->getColor()->setRGB('FFFFFF');
 
         $rowNumber = 2;
 
@@ -89,18 +100,27 @@ class FullyPrintedEmployeesExport
             $sheet->setCellValueExplicit('C'.$rowNumber, $row['workplace'], DataType::TYPE_STRING);
             $sheet->setCellValueExplicit('D'.$rowNumber, $row['office'], DataType::TYPE_STRING);
             $sheet->setCellValueExplicit('E'.$rowNumber, $row['status'], DataType::TYPE_STRING);
+
+            if ($withReferenceNumber) {
+                $sheet->setCellValueExplicit('F'.$rowNumber, $row['reference_number'], DataType::TYPE_STRING);
+            }
+
             $rowNumber++;
         }
 
         $lastRow = max(1, $rowNumber - 1);
         $sheet->getStyle('A1:A'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         $sheet->getStyle('B1:B'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle('C1:E'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle("C1:{$lastColumn}".$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         $sheet->getColumnDimension('A')->setWidth(16);
         $sheet->getColumnDimension('B')->setWidth(36);
         $sheet->getColumnDimension('C')->setWidth(24);
         $sheet->getColumnDimension('D')->setWidth(24);
         $sheet->getColumnDimension('E')->setWidth(16);
+
+        if ($withReferenceNumber) {
+            $sheet->getColumnDimension('F')->setWidth(18);
+        }
 
         $writer = new Xlsx($spreadsheet);
 
@@ -115,8 +135,9 @@ class FullyPrintedEmployeesExport
         string $status = self::STATUS,
         string $filename = self::FILENAME,
         string $sheetTitle = self::SHEET_TITLE,
+        bool $withReferenceNumber = false,
     ): StreamedResponse {
-        $binary = self::binary($employees, $status, $sheetTitle);
+        $binary = self::binary($employees, $status, $sheetTitle, $withReferenceNumber);
 
         return response()->streamDownload(
             function () use ($binary): void {
@@ -144,6 +165,7 @@ class FullyPrintedEmployeesExport
             : Employee::query()->cardsFullyPrinted();
 
         return $query
+            ->with('latestSubmittedRegistration')
             ->reorder()
             ->orderByDesc('card_printed_at')
             ->orderBy('full_name')

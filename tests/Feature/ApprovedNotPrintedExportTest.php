@@ -9,7 +9,7 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * @return list<array{0: string, 1: string}>
+ * @return list<array{0: string, 1: string, 2: string}>
  */
 function approvedNotPrintedSheetRows(StreamedResponse $response): array
 {
@@ -27,6 +27,7 @@ function approvedNotPrintedSheetRows(StreamedResponse $response): array
         $rows[] = [
             (string) $sheet->getCell("A{$row}")->getValue(),
             (string) $sheet->getCell("E{$row}")->getValue(),
+            (string) $sheet->getCell("F{$row}")->getValue(),
         ];
     }
 
@@ -36,6 +37,7 @@ function approvedNotPrintedSheetRows(StreamedResponse $response): array
 it('exports only approved employees whose card is not printed', function () {
     $awaiting = MedicalRegistration::factory()->approved()->create();
     $awaiting->employee->update(['employee_number' => '100001']);
+    $awaiting->update(['reference_number' => 'SC26-0042']);
 
     $printed = MedicalRegistration::factory()->approved()->create();
     $printed->employee->update(['employee_number' => '100002']);
@@ -52,5 +54,5 @@ it('exports only approved employees whose card is not printed', function () {
         ->assertFileDownloaded(FullyPrintedEmployeesExport::APPROVED_NOT_PRINTED_FILENAME);
 
     expect(approvedNotPrintedSheetRows($page->instance()->exportApprovedNotPrinted()))
-        ->toBe([['100001', FullyPrintedEmployeesExport::APPROVED_NOT_PRINTED_STATUS]]);
+        ->toBe([['100001', FullyPrintedEmployeesExport::APPROVED_NOT_PRINTED_STATUS, 'SC26-0042']]);
 });
