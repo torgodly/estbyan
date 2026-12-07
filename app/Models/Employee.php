@@ -244,6 +244,25 @@ class Employee extends Model
         );
     }
 
+    /**
+     * Order employees by a column of their latest submitted registration.
+     *
+     * @param  Builder<Employee>  $query
+     * @return Builder<Employee>
+     */
+    public function scopeOrderByLatestSubmittedRegistration(Builder $query, string $column, string $direction = 'asc'): Builder
+    {
+        return $query->orderBy(
+            MedicalRegistration::query()
+                ->select($column)
+                ->whereColumn('medical_registrations.employee_id', $this->qualifyColumn('id'))
+                ->whereIn('status', self::submittedFormStatuses())
+                ->orderByDesc('id')
+                ->limit(1),
+            $direction === 'desc' ? 'desc' : 'asc',
+        );
+    }
+
     public static function findForVerification(string $nationalId): ?self
     {
         return self::query()

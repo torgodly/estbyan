@@ -39,6 +39,7 @@ class EmployeesTable
                     ->label('رقم البطاقة')
                     ->formatStateUsing(fn (?string $state): string => InsuranceCardNumber::display($state))
                     ->searchable()
+                    ->sortable()
                     ->toggleable(),
                 TextColumn::make('card_printed_at')
                     ->label('طباعة البطاقة')
@@ -52,6 +53,7 @@ class EmployeesTable
                 TextColumn::make('national_id')
                     ->label('الرقم الوطني')
                     ->searchable()
+                    ->sortable()
                     ->toggleable(),
                 TextColumn::make('workplace')
                     ->label('الإدارة')
@@ -77,20 +79,23 @@ class EmployeesTable
                     ->badge()
                     ->formatStateUsing(fn (?RegistrationStatus $state): string => $state?->label() ?? '—')
                     ->color(fn (?RegistrationStatus $state): string => $state?->color() ?? 'gray')
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderByLatestSubmittedRegistration('status', $direction)),
                 TextColumn::make('latestSubmittedRegistration.submitted_at')
                     ->label('تاريخ الإرسال')
                     ->dateTime('Y-m-d H:i')
                     ->placeholder('—')
-                    ->sortable()
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderByLatestSubmittedRegistration('submitted_at', $direction))
                     ->toggleable(),
                 TextColumn::make('latestSubmittedRegistration.reference_number')
                     ->label('المرجع')
                     ->placeholder('—')
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderByLatestSubmittedRegistration('reference_number', $direction))
                     ->toggleable(isToggledHiddenByDefault: true),
                 IconColumn::make('is_active')
                     ->label('نشط')
                     ->boolean()
+                    ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('medical_registrations_count')
                     ->label('عدد الطلبات')

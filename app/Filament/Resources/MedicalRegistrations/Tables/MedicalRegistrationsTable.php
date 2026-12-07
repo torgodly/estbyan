@@ -4,6 +4,7 @@ namespace App\Filament\Resources\MedicalRegistrations\Tables;
 
 use App\Enums\RegistrationStatus;
 use App\Models\MedicalRegistration;
+use App\Support\LastReviewSortFilter;
 use App\Support\RegistrationDocuments;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
@@ -33,6 +34,7 @@ class MedicalRegistrationsTable
                     ->options(fn (): array => config('registration.workplaces', [])),
                 self::cityFilter(),
                 self::printStatusFilter(),
+                LastReviewSortFilter::make(RegistrationStatus::Approved, RegistrationStatus::Declined),
                 Filter::make('submitted_at')
                     ->label('تاريخ الإرسال')
                     ->schema([
@@ -124,6 +126,10 @@ class MedicalRegistrationsTable
                     return $column->toggleable(isToggledHiddenByDefault: false);
                 }
 
+                if ($column->getName() === 'reviewed_at') {
+                    return $column->toggleable(isToggledHiddenByDefault: true);
+                }
+
                 return $column;
             })
             ->all();
@@ -157,30 +163,36 @@ class MedicalRegistrationsTable
                 ->sortable(),
             TextColumn::make('national_id')
                 ->label('الرقم الوطني')
+                ->sortable()
                 ->toggleable(isToggledHiddenByDefault: true)
                 ->copyable(),
             TextColumn::make('phone')
                 ->label('الهاتف')
                 ->placeholder('—')
+                ->sortable()
                 ->toggleable()
                 ->copyable(),
             TextColumn::make('workplace')
                 ->label('الإدارة')
                 ->formatStateUsing(fn (?string $state, MedicalRegistration $record): string => $record->workplaceLabel() ?? '—')
+                ->sortable()
                 ->toggleable(),
             TextColumn::make('employee.office')
                 ->label('المكتب')
                 ->placeholder('—')
+                ->sortable()
                 ->toggleable(),
             TextColumn::make('city')
                 ->label('المدينة')
                 ->formatStateUsing(fn (?string $state, MedicalRegistration $record): string => $record->cityLabel() ?? '—')
+                ->sortable()
                 ->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('status')
                 ->label('الحالة')
                 ->badge()
                 ->formatStateUsing(fn (RegistrationStatus $state): string => $state->label())
-                ->color(fn (RegistrationStatus $state): string => $state->color()),
+                ->color(fn (RegistrationStatus $state): string => $state->color())
+                ->sortable(),
             TextColumn::make('beneficiaries_count')
                 ->label('المستفيدون')
                 ->numeric()
@@ -188,6 +200,13 @@ class MedicalRegistrationsTable
             TextColumn::make('reviewer.name')
                 ->label('المراجع')
                 ->placeholder('—')
+                ->sortable()
+                ->toggleable(),
+            TextColumn::make('reviewed_at')
+                ->label('تاريخ آخر اعتماد/رفض')
+                ->dateTime('Y-m-d H:i')
+                ->placeholder('—')
+                ->sortable()
                 ->toggleable(),
             TextColumn::make('submitted_at')
                 ->label('تاريخ الإرسال')
@@ -204,6 +223,8 @@ class MedicalRegistrationsTable
                     return $record->submitted_at->diffForHumans(syntax: true);
                 })
                 ->placeholder('—')
+                ->sortable(query: fn (Builder $query, string $direction): Builder => $query
+                    ->orderBy('submitted_at', $direction === 'asc' ? 'desc' : 'asc'))
                 ->toggleable(),
             TextColumn::make('created_at')
                 ->label('تاريخ الإنشاء')

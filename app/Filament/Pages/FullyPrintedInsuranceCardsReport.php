@@ -141,10 +141,12 @@ class FullyPrintedInsuranceCardsReport extends Page implements HasTable
                     ->label('رقم البطاقة')
                     ->formatStateUsing(fn (?string $state): string => InsuranceCardNumber::display($state))
                     ->searchable()
+                    ->sortable()
                     ->toggleable(),
                 TextColumn::make('national_id')
                     ->label('الرقم الوطني')
                     ->searchable()
+                    ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('workplace')
                     ->label('الإدارة')
@@ -154,13 +156,14 @@ class FullyPrintedInsuranceCardsReport extends Page implements HasTable
                 TextColumn::make('office')
                     ->label('المكتب')
                     ->placeholder('—')
+                    ->sortable()
                     ->toggleable(),
                 TextColumn::make('family_cards_count')
                     ->label('عدد البطاقات')
                     ->state(fn (Employee $record): int => $record->familyCardsCount())
                     ->numeric()
                     ->alignCenter()
-                    ->sortable(false),
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderByLatestSubmittedRegistration('beneficiaries_count', $direction)),
                 TextColumn::make('print_status')
                     ->label('الحالة')
                     ->badge()
@@ -173,6 +176,7 @@ class FullyPrintedInsuranceCardsReport extends Page implements HasTable
                 TextColumn::make('latestSubmittedRegistration.reference_number')
                     ->label('المرجع')
                     ->placeholder('—')
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderByLatestSubmittedRegistration('reference_number', $direction))
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([

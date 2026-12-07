@@ -27,16 +27,19 @@ class UsersTable
                     ->sortable(),
                 TextColumn::make('email')
                     ->label('البريد الإلكتروني')
-                    ->searchable(),
+                    ->searchable()
+                    ->sortable(),
                 TextColumn::make('role')
                     ->label('الصلاحية')
                     ->badge()
-                    ->formatStateUsing(fn (?UserRole $state): ?string => $state?->label()),
+                    ->formatStateUsing(fn (?UserRole $state): ?string => $state?->label())
+                    ->sortable(),
                 TextColumn::make('is_active')
                     ->label('الحالة')
                     ->badge()
                     ->formatStateUsing(fn (bool $state): string => $state ? 'مفعّل' : 'معطّل')
-                    ->color(fn (bool $state): string => $state ? 'success' : 'danger'),
+                    ->color(fn (bool $state): string => $state ? 'success' : 'danger')
+                    ->sortable(),
             ])
             ->filters([
                 TernaryFilter::make('is_active')

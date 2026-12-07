@@ -5,6 +5,7 @@ namespace App\Filament\Resources\ReviewFlags\Tables;
 use App\Enums\ReviewFlagReason;
 use App\Filament\Resources\MedicalRegistrations\MedicalRegistrationResource;
 use App\Models\Beneficiary;
+use App\Models\Employee;
 use App\Models\ReviewFlag;
 use App\Models\User;
 use Filament\Actions\Action;
@@ -29,14 +30,17 @@ class ReviewFlagsTable
                 TextColumn::make('person')
                     ->label('الاسم')
                     ->state(fn (ReviewFlag $record): string => $record->personName())
-                    ->description(fn (ReviewFlag $record): string => self::personDescription($record)),
+                    ->description(fn (ReviewFlag $record): string => self::personDescription($record))
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => self::orderByPersonName($query, $direction)),
                 TextColumn::make('reason')
                     ->label('السبب')
-                    ->badge(),
+                    ->badge()
+                    ->sortable(),
                 TextColumn::make('note')
                     ->label('التفاصيل')
                     ->wrap()
-                    ->searchable(),
+                    ->searchable()
+                    ->sortable(),
                 TextColumn::make('status')
                     ->label('الحالة')
                     ->badge()
@@ -44,7 +48,8 @@ class ReviewFlagsTable
                     ->color(fn (ReviewFlag $record): string => $record->isResolved() ? 'success' : 'danger')
                     ->description(fn (ReviewFlag $record): ?string => $record->isResolved()
                         ? trim(($record->resolvedBy?->name ?? '').' '.($record->resolution_note ?? ''))
-                        : null),
+                        : null)
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('resolved_at', $direction)),
                 TextColumn::make('created_at')
                     ->label('تاريخ الإضافة')
                     ->dateTime('Y-m-d')
@@ -98,6 +103,29 @@ class ReviewFlagsTable
                             ->send();
                     }),
             ]);
+    }
+
+    private static function orderByPersonName(Builder $query, string $direction): Builder
+    {
+        $nameOf = fn (string $modelClass) => $modelClass::query()
+            ->withoutGlobalScopes()
+            ->select('full_name')
+            ->whereColumn((new $modelClass)->qualifyColumn('id'), 'review_flags.flaggable_id')
+            ->where('review_flags.flaggable_type', (new $modelClass)->getMorphClass())
+            ->limit(1);
+
+        $employeeName = $nameOf(Employee::class);
+        $beneficiaryName = $nameOf(Beneficiary::class);
+
+        return $query->orderByRaw(
+            sprintf(
+                'COALESCE((%s), (%s)) %s',
+                $employeeName->toSql(),
+                $beneficiaryName->toSql(),
+                $direction === 'desc' ? 'desc' : 'asc',
+            ),
+            [...$employeeName->getBindings(), ...$beneficiaryName->getBindings()],
+        );
     }
 
     private static function personDescription(ReviewFlag $record): string
