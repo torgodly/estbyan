@@ -2,9 +2,11 @@
 
 namespace App\Filament\Resources\MedicalRegistrations\Schemas;
 
+use App\Enums\BloodType;
 use App\Enums\Gender;
 use App\Enums\MaritalStatus;
 use App\Enums\RegistrationStatus;
+use App\Rules\LibyanMobileNumber;
 use App\Support\RegistrationDocuments;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
@@ -28,6 +30,12 @@ class MedicalRegistrationForm
                         TextInput::make('employee_number')->label('الرقم الوظيفي')->required(),
                         TextInput::make('national_id')->label('الرقم الوطني')->required(),
                         DatePicker::make('date_of_birth')->label('تاريخ الميلاد'),
+                        Select::make('blood_type')
+                            ->label('فصيلة الدم')
+                            ->placeholder('— اختر —')
+                            ->options(collect(BloodType::cases())->mapWithKeys(
+                                fn (BloodType $type) => [$type->value => $type->label()]
+                            )),
                         Select::make('status')
                             ->label('الحالة')
                             ->options(collect(RegistrationStatus::cases())->mapWithKeys(
@@ -45,7 +53,7 @@ class MedicalRegistrationForm
                     ->columns(2)
                     ->schema([
                         Select::make('workplace')
-                            ->label('مكان العمل')
+                            ->label('الإدارة')
                             ->options(config('registration.workplaces')),
                         Select::make('job_title')
                             ->label('المسمى الوظيفي')
@@ -60,9 +68,18 @@ class MedicalRegistrationForm
                             ->options(collect(MaritalStatus::cases())->mapWithKeys(
                                 fn (MaritalStatus $s) => [$s->value => $s->label()]
                             )),
-                        TextInput::make('beneficiaries_count')->label('عدد المستفيدين')->numeric(),
-                        TextInput::make('phone')->label('الهاتف')->tel(),
-                        TextInput::make('whatsapp')->label('واتساب')->tel(),
+                        TextInput::make('beneficiaries_count')
+                            ->label('عدد المستفيدين')
+                            ->numeric()
+                            ->disabled()
+                            ->dehydrated(false)
+                            ->helperText('يُحسب تلقائياً من أفراد العائلة المسجلين'),
+                        TextInput::make('phone')->label('الهاتف')->tel()->placeholder('0910000000')
+                            ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? LibyanMobileNumber::normalize($state) : null)
+                            ->rule(fn (): \Closure => fn (string $attribute, mixed $value, \Closure $fail) => (new LibyanMobileNumber)->validate($attribute, LibyanMobileNumber::normalize($value), $fail)),
+                        TextInput::make('whatsapp')->label('واتساب')->tel()->placeholder('0910000000')
+                            ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? LibyanMobileNumber::normalize($state) : null)
+                            ->rule(fn (): \Closure => fn (string $attribute, mixed $value, \Closure $fail) => (new LibyanMobileNumber)->validate($attribute, LibyanMobileNumber::normalize($value), $fail)),
                         TextInput::make('email')->label('البريد')->email(),
                         Select::make('city')->label('المدينة')->options(config('registration.cities')),
                         TextInput::make('address')->label('العنوان')->columnSpanFull(),
@@ -89,7 +106,8 @@ class MedicalRegistrationForm
                             ->disk(RegistrationDocuments::diskName())
                             ->directory('registrations')
                             ->visibility('private')
-                            ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'])
+                            ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/jpg', 'image/webp', 'image/heic', 'image/heif'])
+                            ->maxSize(RegistrationDocuments::maxKilobytes())
                             ->downloadable()
                             ->openable(),
                         FileUpload::make('employee_photo_path')
@@ -98,6 +116,8 @@ class MedicalRegistrationForm
                             ->directory('registrations')
                             ->visibility('private')
                             ->image()
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/jpg'])
+                            ->maxSize(RegistrationDocuments::photoMaxKilobytes())
                             ->downloadable()
                             ->openable(),
                     ]),

@@ -32,10 +32,23 @@ class WorkplaceOptions
         return config('registration.workplaces.'.$key) ?? $key;
     }
 
+    public static function isKnownKey(?string $key): bool
+    {
+        return filled($key) && array_key_exists($key, config('registration.workplaces', []));
+    }
+
     /**
      * Resolve a workplace key from the Tax Authority spreadsheet "الإدارة" column.
      */
     public static function keyForSpreadsheetAdmin(string $raw): ?string
+    {
+        return self::parseSpreadsheetAdmin($raw)['workplace'] ?? null;
+    }
+
+    /**
+     * @return array{workplace: string, office: string|null}|null
+     */
+    public static function parseSpreadsheetAdmin(string $raw): ?array
     {
         $label = self::cleanSpreadsheetAdmin($raw);
 
@@ -43,7 +56,27 @@ class WorkplaceOptions
             return null;
         }
 
-        return self::keyForLabel($label);
+        if (preg_match('/^(.+?)\s*[\/\\\\]\s*(.+)$/u', $label, $matches) === 1) {
+            $leftKey = self::keyForLabel($matches[1]);
+
+            if ($leftKey === 'general_admin') {
+                return [
+                    'workplace' => 'general_admin',
+                    'office' => self::cleanSpreadsheetOffice($matches[2]),
+                ];
+            }
+        }
+
+        $workplace = self::keyForLabel($label);
+
+        if ($workplace === null) {
+            return null;
+        }
+
+        return [
+            'workplace' => $workplace,
+            'office' => null,
+        ];
     }
 
     public static function cleanSpreadsheetAdmin(string $raw): string
@@ -53,6 +86,20 @@ class WorkplaceOptions
         $value = str_replace("\u{0640}", '', $value); // Arabic tatweel
 
         return trim($value);
+    }
+
+    /**
+     * Spreadsheet "المكتب" uses "/" when the office is not specified.
+     */
+    public static function cleanSpreadsheetOffice(string $raw): ?string
+    {
+        $value = self::cleanSpreadsheetAdmin($raw);
+
+        if ($value === '' || in_array($value, ['/', '\\', '-', '—', '.'], true)) {
+            return null;
+        }
+
+        return $value;
     }
 
     /**
@@ -72,6 +119,7 @@ class WorkplaceOptions
             'ترهونة ومسـلاته' => 'tarhuna_msallata',
             'ترهونة ومسلاته' => 'tarhuna_msallata',
             'ترهونة ومسلاتة' => 'tarhuna_msallata',
+            'ترهونة مسلاته' => 'tarhuna_msallata',
             'زواره' => 'zuwara',
             'زوارة' => 'zuwara',
             'مراده' => 'marada',
@@ -91,6 +139,8 @@ class WorkplaceOptions
             'مسلاته' => 'tarhuna_msallata',
             'مسلاتة' => 'tarhuna_msallata',
             'كبار الممولين طرابلس' => 'large_taxpayers_tripoli',
+            'كبار الممولين' => 'large_taxpayers_tripoli',
+            'مرقب' => 'al_murqub',
         ];
     }
 

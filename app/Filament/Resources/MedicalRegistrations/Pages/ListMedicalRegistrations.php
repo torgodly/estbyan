@@ -5,10 +5,16 @@ namespace App\Filament\Resources\MedicalRegistrations\Pages;
 use App\Enums\RegistrationStatus;
 use App\Filament\Resources\MedicalRegistrations\MedicalRegistrationResource;
 use App\Filament\Widgets\RegistrationStatsOverview;
+use App\Models\Employee;
 use App\Models\MedicalRegistration;
+use App\Models\User;
+use App\Support\FullyPrintedEmployeesExport;
+use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ListMedicalRegistrations extends ListRecords
 {
@@ -16,7 +22,29 @@ class ListMedicalRegistrations extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [
+            Action::make('exportApprovedNotPrinted')
+                ->label('تصدير المقبول غير المطبوع')
+                ->icon(Heroicon::OutlinedArrowDownTray)
+                ->color('success')
+                ->action(fn (): StreamedResponse => $this->exportApprovedNotPrinted()),
+        ];
+    }
+
+    /**
+     * Employees whose latest form is approved but whose card is not marked as printed.
+     */
+    public function exportApprovedNotPrinted(): StreamedResponse
+    {
+        abort_unless(User::authenticatedCanAccessFullAdmin(), 403);
+
+        return FullyPrintedEmployeesExport::download(
+            Employee::query()->approvedAwaitingPrint(),
+            FullyPrintedEmployeesExport::APPROVED_NOT_PRINTED_STATUS,
+            FullyPrintedEmployeesExport::APPROVED_NOT_PRINTED_FILENAME,
+            FullyPrintedEmployeesExport::APPROVED_NOT_PRINTED_SHEET_TITLE,
+            withReferenceNumber: true,
+        );
     }
 
     /**

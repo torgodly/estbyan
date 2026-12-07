@@ -22,35 +22,44 @@
     <div class="space-y-5">
         <div class="reg-grid-2">
             <div>
-                <label class="reg-label">مكان العمل <span class="reg-required">*</span></label>
-                @if ($identityLocked)
-                    <div class="reg-input bg-slate-50 font-bold text-navy-900">
+                <label class="reg-label">الإدارة <span class="reg-required">*</span></label>
+                @if ($workplaceLocked)
+                    <div class="reg-input bg-slate-50 font-bold text-navy-900" data-reg-field="workplace">
                         {{ $workplaces[$workplace] ?? $workplace }}
                     </div>
                 @else
-                    <select wire:model.live="workplace" class="reg-select">
-                        <option value="">— اختر —</option>
-                        @foreach ($workplaces as $key => $label)
-                            <option value="{{ $key }}">{{ $label }}</option>
-                        @endforeach
-                    </select>
+                    <x-reg-searchable-select
+                        wire:model.live="workplace"
+                        :options="$workplaces"
+                        placeholder="— اختر —"
+                        search-placeholder="ابحث عن الإدارة..."
+                        data-reg-field="workplace"
+                        @class(['reg-input-invalid' => $errors->has('workplace')])
+                    />
                 @endif
                 @error('workplace') <p class="reg-field-error">{{ $message }}</p> @enderror
             </div>
             <div>
-                <label class="reg-label">المسمى الوظيفي</label>
-                <select wire:model.live="jobTitle" class="reg-select">
-                    @foreach ($jobTitles as $key => $label)
-                        <option value="{{ $key }}">{{ $label }}</option>
-                    @endforeach
-                </select>
+                <label class="reg-label">المكتب</label>
+                <div class="reg-input bg-slate-50 font-bold text-navy-900">
+                    {{ $office !== '' ? $office : '—' }}
+                </div>
             </div>
+        </div>
+
+        <div>
+            <label class="reg-label">المسمى الوظيفي</label>
+            <select wire:model.live="jobTitle" class="reg-select">
+                @foreach ($jobTitles as $key => $label)
+                    <option value="{{ $key }}">{{ $label }}</option>
+                @endforeach
+            </select>
         </div>
 
         <div class="reg-grid-2">
             <div>
                 <label class="reg-label">تاريخ الميلاد <span class="reg-required">*</span></label>
-                <input wire:model.blur="dateOfBirth" type="date" class="reg-input">
+                <input wire:model.blur="dateOfBirth" type="date" data-reg-field="dateOfBirth" @class(['reg-input', 'reg-input-invalid' => $errors->has('dateOfBirth')])>
                 @if (\App\Support\LibyanNationalId::isValid($nationalId))
                     <p class="mt-1 text-xs text-slate-400">يجب أن تكون سنة الميلاد {{ \App\Support\LibyanNationalId::birthYear($nationalId) }} حسب الرقم الوطني</p>
                 @endif
@@ -58,32 +67,52 @@
             </div>
             <div>
                 <label class="reg-label">الجنس <span class="reg-required">*</span></label>
-                <div class="reg-input bg-slate-50 font-bold text-navy-900">
+                <div class="reg-input bg-slate-50 font-bold text-navy-900" data-reg-field="gender">
                     {{ $gender === 'female' ? 'أنثى' : 'ذكر' }}
                 </div>
                 <p class="mt-1 text-xs text-slate-400">يُستخرج تلقائياً من الرقم الوطني ولا يمكن تعديله</p>
+                @error('gender') <p class="reg-field-error">{{ $message }}</p> @enderror
             </div>
         </div>
 
         <div class="reg-grid-2">
             <div>
                 <label class="reg-label">الحالة الاجتماعية <span class="reg-required">*</span></label>
-                <select wire:model.live="maritalStatus" class="reg-select">
+                <select wire:model.live="maritalStatus" data-reg-field="maritalStatus" @class(['reg-select', 'reg-input-invalid' => $errors->has('maritalStatus')])>
                     <option value="single">أعزب / عزباء</option>
                     <option value="married">متزوج / متزوجة</option>
                 </select>
-            </div>
-            <div>
-                <label class="reg-label">عدد المستفيدين <span class="reg-required">*</span></label>
-                <input wire:model.blur="beneficiariesCount" type="number" inputmode="numeric" min="0" max="20" class="reg-input" placeholder="0">
                 <p class="mt-1 text-xs text-slate-400">
                     @if ($maritalStatus === 'married')
-                        يمكن إضافة الزوج/الزوجة والأبناء والوالدين
+                        @php
+                            $employeeGenderEnum = \App\Enums\Gender::tryFrom($gender);
+                            $spouseHint = \App\Enums\BeneficiaryRelationship::Spouse->label($employeeGenderEnum);
+                            $spouseLimit = $employeeGenderEnum
+                                ? \App\Enums\BeneficiaryRelationship::maxSpousesFor($employeeGenderEnum)
+                                : 4;
+                        @endphp
+                        يمكن إضافة {{ $spouseHint }}
+                        @if ($employeeGenderEnum === \App\Enums\Gender::Male)
+                            (حتى {{ $spouseLimit }})
+                        @elseif ($employeeGenderEnum === \App\Enums\Gender::Female)
+                            (واحد فقط)
+                        @endif
+                        والأبناء والوالدين في خطوة المستفيدين
                     @else
-                        يمكن إضافة الوالدين
+                        يمكن إضافة الوالدين في خطوة المستفيدين
                     @endif
                 </p>
-                @error('beneficiariesCount') <p class="reg-field-error">{{ $message }}</p> @enderror
+                @error('maritalStatus') <p class="reg-field-error">{{ $message }}</p> @enderror
+            </div>
+            <div>
+                <label class="reg-label">فصيلة الدم <span class="reg-required">*</span></label>
+                <select wire:model.live="bloodType" data-reg-field="bloodType" @class(['reg-select', 'reg-input-invalid' => $errors->has('bloodType')])>
+                    <option value="">— اختر —</option>
+                    @foreach (\App\Enums\BloodType::cases() as $blood)
+                        <option value="{{ $blood->value }}">{{ $blood->label() }}</option>
+                    @endforeach
+                </select>
+                @error('bloodType') <p class="reg-field-error">{{ $message }}</p> @enderror
             </div>
         </div>
     </div>
@@ -97,17 +126,20 @@
             <div class="reg-grid-2">
                 <div>
                     <label class="reg-label">رقم الهاتف <span class="reg-required">*</span></label>
-                    <input wire:model.blur="phone" type="tel" inputmode="tel" class="reg-input" placeholder="09XXXXXXXX">
+                    <input wire:model.blur="phone" type="tel" inputmode="tel" maxlength="16" dir="ltr" data-reg-field="phone" @class(['reg-input', 'text-left', 'reg-input-invalid' => $errors->has('phone')]) placeholder="0910000000">
                     @error('phone') <p class="reg-field-error">{{ $message }}</p> @enderror
                 </div>
                 <div>
                     <label class="reg-label">واتساب</label>
-                    <input wire:model.blur="whatsapp" type="tel" inputmode="tel" class="reg-input">
+                    <input wire:model.blur="whatsapp" type="tel" inputmode="tel" maxlength="16" dir="ltr" data-reg-field="whatsapp" @class(['reg-input', 'text-left', 'reg-input-invalid' => $errors->has('whatsapp')]) placeholder="0910000000">
+                    @error('whatsapp') <p class="reg-field-error">{{ $message }}</p> @enderror
                 </div>
             </div>
             <div>
                 <label class="reg-label">البريد الإلكتروني</label>
-                <input wire:model.blur="email" type="email" dir="ltr" class="reg-input text-left">
+                <input wire:model.blur="email" type="text" inputmode="email" autocomplete="email" dir="ltr" data-reg-field="email" @class(['reg-input', 'text-left', 'reg-input-invalid' => $errors->has('email')]) placeholder="name@example.com">
+                <p class="mt-1 text-xs text-slate-400">اختياري — اتركه فارغاً إن لم يكن لديك بريد</p>
+                @error('email') <p class="reg-field-error">{{ $message }}</p> @enderror
             </div>
             <div class="reg-grid-2">
                 <div>
@@ -117,12 +149,14 @@
                         :options="$cities"
                         placeholder="— اختر المدينة —"
                         search-placeholder="ابحث عن المدينة..."
+                        data-reg-field="city"
+                        @class(['reg-input-invalid' => $errors->has('city')])
                     />
                     @error('city') <p class="reg-field-error">{{ $message }}</p> @enderror
                 </div>
                 <div>
                     <label class="reg-label">العنوان السكني <span class="reg-required">*</span></label>
-                    <input wire:model.blur="address" type="text" class="reg-input">
+                    <input wire:model.blur="address" type="text" data-reg-field="address" @class(['reg-input', 'reg-input-invalid' => $errors->has('address')])>
                     @error('address') <p class="reg-field-error">{{ $message }}</p> @enderror
                 </div>
             </div>

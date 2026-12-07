@@ -3,6 +3,7 @@
 
     $registration = $this->getRecord();
     $photoUrl = RegistrationDocuments::url($registration, RegistrationDocuments::EMPLOYEE_PHOTO);
+    $reviewLogs = $registration->reviewHistory();
     $familyDocUrl = RegistrationDocuments::url($registration, RegistrationDocuments::FAMILY_STATUS);
     $chronicLabels = collect($registration->chronic_conditions ?? [])
         ->map(fn (string $key) => config('registration.chronic_conditions.'.$key) ?? $key)
@@ -66,11 +67,15 @@
     ];
     $positiveFlags = collect($medicalFlags)->where('value', true)->values();
     $defaultOpen = $positiveFlags->first()['key'] ?? 'chronic';
-    $familyDocType = filled($registration->family_status_document_path)
-        && preg_match('/\.(jpe?g|png|webp|gif)$/i', $registration->family_status_document_path)
-        ? 'image'
-        : 'pdf';
+    $familyDocType = RegistrationDocuments::browserPreviewKind($registration->family_status_document_path);
 @endphp
+
+@if ($this->canManageInsuranceCards())
+    @assets
+        <link rel="preload" href="{{ asset('fonts/SomarSans-SemiBold.ttf') }}" as="font" type="font/ttf" crossorigin>
+        <script src="{{ asset('js/insurance-cards-pdf.js') }}?v=card-8"></script>
+    @endassets
+@endif
 
 <x-filament-panels::page>
     <div
@@ -81,6 +86,20 @@
             previewUrl: null,
             previewType: null,
             previewTitle: '',
+            insuranceCardsBusy: false,
+            async exportInsuranceCards(output, personKey = null) {
+                if (this.insuranceCardsBusy || typeof window.exportInsuranceCards !== 'function') {
+                    return
+                }
+
+                this.insuranceCardsBusy = true
+
+                try {
+                    await window.exportInsuranceCards(output, personKey)
+                } finally {
+                    this.insuranceCardsBusy = false
+                }
+            },
             openMedical: @js($defaultOpen),
             openBeneficiary: {},
             openPreview(url, type, title) {
@@ -133,12 +152,37 @@
                                 @if (filled($registration->reference_number))
                                     <span class="hr-chip">{{ $registration->reference_number }}</span>
                                 @endif
+                                @if (filled($registration->employee?->card_number))
+                                    <span class="hr-chip">{{ $registration->employee->cardNumberLabel() }}</span>
+                                @endif
+                                @if ($this->canManageInsuranceCards())
+                                    <button
+                                        type="button"
+                                        class="hr-print-toggle {{ $registration->employee?->cardIsPrinted() ? 'hr-print-toggle--on' : '' }}"
+                                        wire:click="toggleInsuranceCardPrinted('employee')"
+                                        wire:loading.attr="disabled"
+                                        wire:target="toggleInsuranceCardPrinted"
+                                        role="switch"
+                                        aria-checked="{{ $registration->employee?->cardIsPrinted() ? 'true' : 'false' }}"
+                                    >
+                                        <span class="hr-print-toggle__switch" aria-hidden="true"></span>
+                                        <span>{{ $registration->employee?->cardPrintedLabel() ?? 'لم تُطبع' }}</span>
+                                    </button>
+                                @endif
                                 <span class="hr-chip">{{ $registration->beneficiaries->count() }} مستفيد</span>
+                                @if ($registration->employee)
+                                    <span @class(['hr-chip', 'hr-chip--approved' => $registration->employee->cardsAreDelivered(), 'hr-chip--draft' => ! $registration->employee->cardsAreDelivered()])>
+                                        {{ $registration->employee->cardsAreDelivered() ? 'تم التسليم' : 'لم تُسلَّم' }}
+                                    </span>
+                                @endif
                             </div>
 
                             <h2 class="hr-hero__name">{{ $registration->full_name ?: 'بدون اسم' }}</h2>
                             <p class="hr-hero__sub">
-                                {{ $registration->workplaceLabel() ?? 'مكان العمل غير محدد' }}
+                                {{ $registration->workplaceLabel() ?? 'الإدارة غير محددة' }}
+                                @if ($registration->officeLabel())
+                                    · {{ $registration->officeLabel() }}
+                                @endif
                                 @if ($registration->jobTitleLabel())
                                     · {{ $registration->jobTitleLabel() }}
                                 @endif
@@ -154,7 +198,11 @@
                                     <div class="hr-kpi__value">{{ $registration->national_id ?: '—' }}</div>
                                 </div>
                                 <div class="hr-kpi">
-                                    <span class="hr-kpi__label">تاريخ الإرسال</span>
+                                    <span class="hr-kpi__label">فصيلة الدم</span>
+                                    <div class="hr-kpi__value">{{ $registration->blood_type?->label() ?? '—' }}</div>
+                                </div>
+                                <div class="hr-kpi">
+                                    <span class="hr-kpi__label">{{ $registration->wasResubmittedAfterDecline() ? 'آخر إرسال' : 'تاريخ الإرسال' }}</span>
                                     <div class="hr-kpi__value">{{ $registration->submitted_at?->format('Y-m-d H:i') ?: '—' }}</div>
                                 </div>
                             </div>
@@ -182,7 +230,10 @@
                     <div class="hr-panel__body">
                         <div class="hr-rows">
                             @foreach ([
+                                'الإدارة' => $registration->workplaceLabel() ?? '—',
+                                'المكتب' => $registration->officeLabel() ?? '—',
                                 'تاريخ الميلاد' => $registration->date_of_birth?->format('Y-m-d') ?: '—',
+                                'فصيلة الدم' => $registration->blood_type?->label() ?? '—',
                                 'الجنس' => $registration->gender?->label() ?? '—',
                                 'الحالة الاجتماعية' => $registration->marital_status?->label() ?? '—',
                                 'الهاتف' => $registration->phone ?: '—',
@@ -278,9 +329,15 @@
                                 <div class="hr-doc__frame">
                                     @if ($familyDocUrl)
                                         @if ($familyDocType === 'image')
-                                            <img src="{{ $familyDocUrl }}" alt="صورة من شهادة الوضع العائلي">
-                                        @else
+                                            <img src="{{ $familyDocUrl }}" alt="صورة من شهادة الوضع العائلي" loading="lazy" decoding="async">
+                                        @elseif ($familyDocType === 'pdf')
                                             <iframe src="{{ $familyDocUrl }}#toolbar=0" title="صورة من شهادة الوضع العائلي"></iframe>
+                                        @else
+                                            <div class="hr-doc__missing">
+                                                <x-filament::icon icon="heroicon-o-document" class="h-7 w-7" />
+                                                <span>لا يمكن عرض ملف HEIC داخل الصفحة</span>
+                                                <a href="{{ $familyDocUrl }}" class="hr-doc__action" download>تحميل الشهادة</a>
+                                            </div>
                                         @endif
                                     @else
                                         <div class="hr-doc__missing">
@@ -306,7 +363,7 @@
                                 </div>
                                 <div class="hr-doc__frame">
                                     @if ($photoUrl)
-                                        <img src="{{ $photoUrl }}" alt="صورة الموظف">
+                                        <img src="{{ $photoUrl }}" alt="صورة الموظف" loading="lazy" decoding="async">
                                     @else
                                         <div class="hr-doc__missing">
                                             <x-filament::icon icon="heroicon-o-photo" class="h-7 w-7" />
@@ -350,7 +407,7 @@
                                             class="hr-hero__photo-btn"
                                             @click="openPreview(@js($beneficiaryPhoto), 'image', @js($beneficiary->full_name))"
                                         >
-                                            <img src="{{ $beneficiaryPhoto }}" alt="" class="hr-ben__photo">
+                                            <img src="{{ $beneficiaryPhoto }}" alt="" class="hr-ben__photo" loading="lazy" decoding="async">
                                         </button>
                                     @else
                                         <div class="hr-ben__photo-empty">بدون صورة</div>
@@ -358,13 +415,46 @@
                                 </div>
                                 <div>
                                     <h4 class="hr-ben__name">{{ $index + 1 }}. {{ $beneficiary->full_name }}</h4>
-                                    <p class="hr-ben__rel">{{ $beneficiary->relationship?->label() ?? '—' }}</p>
+                                    <p class="hr-ben__rel">{{ $beneficiary->relationship?->label($registration->gender) ?? '—' }}</p>
+                                    <div class="hr-chips" style="margin-bottom: 0.65rem;">
+                                        @if (filled($beneficiary->card_number))
+                                            <span class="hr-chip">{{ $beneficiary->cardNumberLabel() }}</span>
+                                        @endif
+                                        @if ($this->canManageInsuranceCards())
+                                            <button
+                                                type="button"
+                                                class="hr-print-toggle {{ $beneficiary->cardIsPrinted() ? 'hr-print-toggle--on' : '' }}"
+                                                wire:click="toggleInsuranceCardPrinted({{ \Illuminate\Support\Js::from('beneficiary-'.$beneficiary->id) }})"
+                                                wire:loading.attr="disabled"
+                                                wire:target="toggleInsuranceCardPrinted"
+                                                role="switch"
+                                                aria-checked="{{ $beneficiary->cardIsPrinted() ? 'true' : 'false' }}"
+                                            >
+                                                <span class="hr-print-toggle__switch" aria-hidden="true"></span>
+                                                <span>{{ $beneficiary->cardPrintedLabel() }}</span>
+                                            </button>
+                                        @endif
+                                        @if ($this->canDeleteFamilyMembers())
+                                            {{ ($this->deleteFamilyMemberAction)(['beneficiary' => $beneficiary->id]) }}
+                                        @endif
+                                    </div>
 
                                     <div class="hr-kpis" style="margin-top: 0;">
-                                        <div class="hr-kpi">
-                                            <span class="hr-kpi__label">الرقم الوطني</span>
-                                            <div class="hr-kpi__value">{{ $beneficiary->national_id ?: '—' }}</div>
-                                        </div>
+                                        @if ($beneficiary->is_libyan)
+                                            <div class="hr-kpi">
+                                                <span class="hr-kpi__label">الرقم الوطني</span>
+                                                <div class="hr-kpi__value">{{ $beneficiary->national_id ?: '—' }}</div>
+                                            </div>
+                                        @else
+                                            <div class="hr-kpi">
+                                                <span class="hr-kpi__label">الجنسية</span>
+                                                <div class="hr-kpi__value">{{ $beneficiary->nationalityLabel() ?: '—' }}</div>
+                                            </div>
+                                            <div class="hr-kpi">
+                                                <span class="hr-kpi__label">جواز السفر</span>
+                                                <div class="hr-kpi__value">{{ $beneficiary->passport_number ?: '—' }}</div>
+                                            </div>
+                                        @endif
                                         <div class="hr-kpi">
                                             <span class="hr-kpi__label">تاريخ الميلاد</span>
                                             <div class="hr-kpi__value">{{ $beneficiary->date_of_birth?->format('Y-m-d') ?: '—' }}</div>
@@ -418,6 +508,64 @@
                         @endforelse
                     </div>
                 </section>
+
+                @if ($this->canManageInsuranceCards())
+                @php
+                    $insuranceCards = $this->insuranceCards();
+                    $beneficiaryCardCount = $insuranceCards->where('kind', 'beneficiary')->count();
+                    $printedCardCount = $this->printedInsuranceCardCount();
+                    $totalCardCount = $insuranceCards->count();
+                @endphp
+                <section class="hr-panel" id="insurance-cards">
+                    <div class="hr-panel__head">
+                        <div>
+                            <h3 class="hr-panel__title">بطاقات التأمين</h3>
+                            <p class="hr-panel__meta" style="margin-top: 0.2rem;">
+                                موظف
+                                @if ($beneficiaryCardCount > 0)
+                                    + {{ $beneficiaryCardCount }} مستفيد
+                                @endif
+                                · طُبع {{ $printedCardCount }} من {{ $totalCardCount }}
+                            </p>
+                        </div>
+                        <div class="hr-card-actions">
+                            <button
+                                type="button"
+                                class="hr-card-action"
+                                x-on:click="exportInsuranceCards('download')"
+                                x-bind:disabled="insuranceCardsBusy"
+                            >
+                                <span x-text="insuranceCardsBusy ? 'جاري التجهيز…' : 'تحميل PDF'"></span>
+                            </button>
+                            <button
+                                type="button"
+                                class="hr-card-action"
+                                x-on:click="exportInsuranceCards('print')"
+                                x-bind:disabled="insuranceCardsBusy"
+                            >
+                                طباعة الكل
+                            </button>
+                        </div>
+                    </div>
+                    <div class="hr-panel__body hr-panel__body--cards">
+                        @include('cards.employee-insurance-card', [
+                            'cards' => $insuranceCards,
+                            'embedAssets' => false,
+                            'preview' => true,
+                            'cardActions' => true,
+                        ])
+                    </div>
+                    <div
+                        id="insurance-cards-print"
+                        class="insurance-cards-print"
+                        data-filename="{{ \App\Support\EmployeeInsuranceCard::packFilename($registration) }}"
+                        data-font-url="{{ $insuranceCards->first()?->fontUrl }}"
+                        data-html2canvas-url="{{ asset('js/html2media/html2canvas-pro-script.js') }}"
+                        data-jspdf-url="{{ asset('js/html2media/jspdf-script.js') }}"
+                        aria-hidden="true"
+                    ></div>
+                </section>
+                @endif
             </div>
 
             {{-- Sticky review rail --}}
@@ -430,6 +578,32 @@
                         <div class="hr-side-stat">
                             <span class="hr-side-stat__label">الحالة الحالية</span>
                             <div class="hr-side-stat__value">{{ $registration->status->label() }}</div>
+                        </div>
+                        <div class="hr-side-stat">
+                            <span class="hr-side-stat__label">آخر إرسال</span>
+                            <div class="hr-side-stat__value" dir="ltr">{{ $registration->submitted_at?->format('Y-m-d H:i') ?: '—' }}</div>
+                        </div>
+                        @if ($registration->wasResubmittedAfterDecline())
+                            <div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+                                <p class="text-sm font-bold text-amber-950">الموظف عدّل وأعاد الإرسال</p>
+                                <p class="mt-1 text-xs text-amber-800" dir="ltr">{{ $registration->submitted_at?->format('Y-m-d H:i') }}</p>
+                            </div>
+                        @endif
+                        <div class="hr-side-stat">
+                            <span class="hr-side-stat__label">تسليم البطاقات</span>
+                            @if ($registration->employee?->cardsAreDelivered())
+                                <div class="hr-side-stat__value">
+                                    تم التسليم إلى {{ $registration->employee->cards_delivered_to?->getLabel() ?? '—' }}
+                                </div>
+                                <p class="mt-1 text-xs text-gray-500">
+                                    <span dir="ltr">{{ $registration->employee->cards_delivered_at?->timezone('Africa/Tripoli')->format('Y-m-d H:i') }}</span>
+                                    @if ($registration->employee->cardsDeliveredBy)
+                                        · بواسطة {{ $registration->employee->cardsDeliveredBy->name }}
+                                    @endif
+                                </p>
+                            @else
+                                <div class="hr-side-stat__value">لم تُسلَّم بعد</div>
+                            @endif
                         </div>
                         <div class="hr-side-stat">
                             <span class="hr-side-stat__label">رقم المرجع</span>
@@ -451,25 +625,54 @@
                 <section class="hr-panel">
                     <div class="hr-panel__head">
                         <h3 class="hr-panel__title">سجل القرار</h3>
+                        <span class="hr-panel__meta">{{ $reviewLogs->count() }} إجراء</span>
                     </div>
                     <div class="hr-panel__body">
                         <div class="hr-rows">
                             <div class="hr-row">
-                                <div class="hr-row__label">راجع بواسطة</div>
+                                <div class="hr-row__label">آخر مراجعة بواسطة</div>
                                 <div class="hr-row__value">{{ $registration->reviewer?->name ?: 'لم تُراجع بعد' }}</div>
                             </div>
                             <div class="hr-row">
-                                <div class="hr-row__label">تاريخ المراجعة</div>
+                                <div class="hr-row__label">تاريخ آخر مراجعة</div>
                                 <div class="hr-row__value">{{ $registration->reviewed_at?->format('Y-m-d H:i') ?: '—' }}</div>
                             </div>
                             <div class="hr-row">
-                                <div class="hr-row__label">الملاحظة</div>
+                                <div class="hr-row__label">آخر ملاحظة</div>
                                 <div class="hr-row__value">{{ $registration->review_note ?: 'لا توجد ملاحظة' }}</div>
                             </div>
                             <div class="hr-row">
                                 <div class="hr-row__label">تاريخ الإنشاء</div>
                                 <div class="hr-row__value">{{ $registration->created_at?->format('Y-m-d H:i') ?: '—' }}</div>
                             </div>
+                        </div>
+
+                        <div class="mt-5 space-y-3">
+                            <p class="text-sm font-bold text-slate-700">سجل الاعتماد والرفض</p>
+                            @forelse ($reviewLogs as $log)
+                                <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <span @class([
+                                            'inline-flex rounded-full px-2.5 py-1 text-xs font-bold',
+                                            'bg-emerald-100 text-emerald-800' => $log->action->value === 'approved',
+                                            'bg-rose-100 text-rose-800' => $log->action->value === 'declined',
+                                        ])>
+                                            {{ $log->action->label() }}
+                                        </span>
+                                        <span class="text-xs text-slate-500" dir="ltr">{{ $log->created_at?->format('Y-m-d H:i') }}</span>
+                                    </div>
+                                    <p class="mt-2 text-sm font-semibold text-slate-800">{{ $log->user?->name ?: 'مستخدم غير معروف' }}</p>
+                                    @if (filled($log->note))
+                                        <p class="mt-1 text-sm leading-relaxed text-slate-600">{{ $log->note }}</p>
+                                    @elseif ($log->action->value === 'declined')
+                                        <p class="mt-1 text-sm text-rose-600">بدون سبب مسجّل</p>
+                                    @endif
+                                </div>
+                            @empty
+                                <p class="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">
+                                    لا توجد قرارات اعتماد أو رفض بعد.
+                                </p>
+                            @endforelse
                         </div>
                     </div>
                 </section>
@@ -499,8 +702,14 @@
                     <template x-if="previewType === 'image'">
                         <img :src="previewUrl" alt="">
                     </template>
-                    <template x-if="previewType !== 'image'">
+                    <template x-if="previewType === 'pdf'">
                         <iframe :src="previewUrl" title="معاينة المستند"></iframe>
+                    </template>
+                    <template x-if="previewType === 'file'">
+                        <div class="hr-doc__missing">
+                            <span>لا يمكن عرض هذا الملف هنا. استخدم التحميل.</span>
+                            <a :href="previewUrl" class="hr-doc__action" download>تحميل الملف</a>
+                        </div>
                     </template>
                 </div>
             </div>

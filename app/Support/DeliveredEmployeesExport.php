@@ -1,0 +1,130 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Employee;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class DeliveredEmployeesExport
+{
+    public const STATUS = 'تم التسليم';
+
+    public const FILENAME = 'العائلات-المسلمة.xlsx';
+
+    /**
+     * @return list<string>
+     */
+    public static function headings(): array
+    {
+        return ['الاسم', 'الإدارة', 'المكتب', 'الحالة', 'جهة الاستلام'];
+    }
+
+    /**
+     * @param  Builder<Employee>|Collection<int, Employee>|null  $employees
+     * @return list<array{name: string, workplace: string, office: string, status: string, delivered_to: string}>
+     */
+    public static function rows(Builder|Collection|null $employees = null): array
+    {
+        return self::employees($employees)
+            ->map(fn (Employee $employee): array => [
+                'name' => $employee->full_name ?: '—',
+                'workplace' => $employee->workplaceLabel() ?? '—',
+                'office' => $employee->officeLabel() ?? '—',
+                'status' => self::STATUS,
+                'delivered_to' => $employee->cardsDeliveredToLabel() ?? '—',
+            ])
+            ->values()
+            ->all();
+    }
+
+    public static function binary(Builder|Collection|null $employees = null): string
+    {
+        $spreadsheet = new Spreadsheet;
+        $spreadsheet->getDefaultStyle()->getFont()->setName('Tahoma')->setSize(11);
+
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('العائلات المسلمة');
+        $sheet->setRightToLeft(true);
+
+        foreach (self::headings() as $index => $heading) {
+            $sheet->setCellValueExplicit(chr(ord('A') + $index).'1', $heading, DataType::TYPE_STRING);
+        }
+
+        $sheet->getStyle('A1:E1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:E1')->getFill()
+            ->setFillType(Fill::FILL_SOLID)
+            ->getStartColor()
+            ->setRGB('1E3A5F');
+        $sheet->getStyle('A1:E1')->getFont()->getColor()->setRGB('FFFFFF');
+
+        $rowNumber = 2;
+
+        foreach (self::rows($employees) as $row) {
+            $sheet->setCellValueExplicit('A'.$rowNumber, $row['name'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('B'.$rowNumber, $row['workplace'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('C'.$rowNumber, $row['office'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('D'.$rowNumber, $row['status'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('E'.$rowNumber, $row['delivered_to'], DataType::TYPE_STRING);
+            $rowNumber++;
+        }
+
+        $lastRow = max(1, $rowNumber - 1);
+        $sheet->getStyle('A1:A'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+        $sheet->getStyle('B1:E'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getColumnDimension('A')->setWidth(36);
+        $sheet->getColumnDimension('B')->setWidth(24);
+        $sheet->getColumnDimension('C')->setWidth(24);
+        $sheet->getColumnDimension('D')->setWidth(16);
+        $sheet->getColumnDimension('E')->setWidth(28);
+
+        $writer = new Xlsx($spreadsheet);
+
+        ob_start();
+        $writer->save('php://output');
+
+        return (string) ob_get_clean();
+    }
+
+    public static function download(Builder|Collection|null $employees = null): StreamedResponse
+    {
+        $binary = self::binary($employees);
+
+        return response()->streamDownload(
+            function () use ($binary): void {
+                echo $binary;
+            },
+            self::FILENAME,
+            [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ],
+        );
+    }
+
+    /**
+     * @param  Builder<Employee>|Collection<int, Employee>|null  $employees
+     * @return Collection<int, Employee>
+     */
+    private static function employees(Builder|Collection|null $employees): Collection
+    {
+        if ($employees instanceof Collection) {
+            return $employees->values();
+        }
+
+        $query = $employees instanceof Builder
+            ? clone $employees
+            : Employee::query()->cardsDelivered();
+
+        return $query
+            ->reorder()
+            ->orderByDesc('cards_delivered_at')
+            ->orderBy('full_name')
+            ->get();
+    }
+}
