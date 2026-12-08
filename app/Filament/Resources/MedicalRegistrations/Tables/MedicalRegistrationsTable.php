@@ -126,7 +126,7 @@ class MedicalRegistrationsTable
                     return $column->toggleable(isToggledHiddenByDefault: false);
                 }
 
-                if ($column->getName() === 'reviewed_at') {
+                if ($column->getName() === 'last_review') {
                     return $column->toggleable(isToggledHiddenByDefault: true);
                 }
 
@@ -202,11 +202,20 @@ class MedicalRegistrationsTable
                 ->placeholder('—')
                 ->sortable()
                 ->toggleable(),
-            TextColumn::make('reviewed_at')
-                ->label('تاريخ آخر اعتماد/رفض')
-                ->dateTime('Y-m-d H:i')
+            TextColumn::make('last_review')
+                ->label('آخر إجراء')
+                ->badge()
+                ->state(fn (MedicalRegistration $record): ?string => match ($record->lastReview()?->action) {
+                    RegistrationStatus::Approved => 'اعتماد',
+                    RegistrationStatus::Declined => 'رفض',
+                    default => null,
+                })
+                ->color(fn (?string $state): string => $state === 'اعتماد' ? 'success' : 'danger')
+                ->description(fn (MedicalRegistration $record): ?string => ($review = $record->lastReview())
+                    ? trim($review->created_at?->format('Y-m-d H:i').' '.($review->user?->name ?? ''))
+                    : null)
                 ->placeholder('—')
-                ->sortable()
+                ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderByLastReview($direction))
                 ->toggleable(),
             TextColumn::make('submitted_at')
                 ->label('تاريخ الإرسال')

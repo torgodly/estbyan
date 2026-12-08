@@ -37,7 +37,7 @@ class PendingReviewResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with(['reviewer', 'employee'])
+            ->with(['reviewer', 'employee', 'latestReviewLog.user'])
             ->where('status', RegistrationStatus::Submitted);
     }
 

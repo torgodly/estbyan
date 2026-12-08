@@ -38,7 +38,7 @@ class MedicalRegistrationResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with(['reviewer', 'employee']);
+            ->with(['reviewer', 'employee', 'latestReviewLog.user']);
     }
 
     public static function getWidgets(): array

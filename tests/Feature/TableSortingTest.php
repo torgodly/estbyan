@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\FamilyMemberAdditionStatus;
+use App\Enums\RegistrationStatus;
 use App\Filament\Pages\DeliveredInsuranceCardsReport;
 use App\Filament\Pages\FullyPrintedInsuranceCardsReport;
 use App\Filament\Resources\Employees\Pages\ListEmployees;
@@ -12,6 +13,7 @@ use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\Beneficiary;
 use App\Models\FamilyMemberAddition;
 use App\Models\MedicalRegistration;
+use App\Models\RegistrationReviewLog;
 use App\Models\ReviewFlag;
 use App\Models\User;
 use Filament\Tables\Columns\Column;
@@ -143,4 +145,41 @@ it('filters family additions to the latest approvals or rejections in either ord
         ->filterTable('last_review', ['decision' => 'approved', 'direction' => 'desc'])
         ->assertCanSeeTableRecords([$approved])
         ->assertCanNotSeeTableRecords([$declined, $pending]);
+});
+
+it('shows the last approve or reject on each registration and sorts by it', function () {
+    $reviewer = User::factory()->reviewer()->create(['name' => 'مراجع الطلبات']);
+
+    $approvedLongAgo = MedicalRegistration::factory()->approved()->create(['reviewed_at' => now()->subDays(10)]);
+    RegistrationReviewLog::factory()->create([
+        'medical_registration_id' => $approvedLongAgo->id,
+        'user_id' => $reviewer->id,
+        'action' => RegistrationStatus::Approved,
+        'created_at' => now()->subDays(10),
+    ]);
+
+    $rejectedThenResubmitted = MedicalRegistration::factory()->submitted()->create(['reviewed_at' => null]);
+    RegistrationReviewLog::factory()->create([
+        'medical_registration_id' => $rejectedThenResubmitted->id,
+        'user_id' => $reviewer->id,
+        'action' => RegistrationStatus::Declined,
+        'created_at' => now()->subDay(),
+    ]);
+
+    $approvedWithoutLog = MedicalRegistration::factory()->approved()->create(['reviewed_at' => now()->subDays(5)]);
+    $neverReviewed = MedicalRegistration::factory()->submitted()->create();
+
+    $this->actingAs(User::factory()->hr()->create());
+
+    Livewire::test(ListMedicalRegistrations::class)
+        ->set('activeTab', 'all')
+        ->assertTableColumnStateSet('last_review', 'اعتماد', $approvedLongAgo)
+        ->assertTableColumnStateSet('last_review', 'رفض', $rejectedThenResubmitted)
+        ->assertTableColumnStateSet('last_review', 'اعتماد', $approvedWithoutLog)
+        ->assertTableColumnStateNotSet('last_review', 'اعتماد', $neverReviewed)
+        ->assertSee('مراجع الطلبات')
+        ->sortTable('last_review', 'desc')
+        ->assertCanSeeTableRecords([$rejectedThenResubmitted, $approvedWithoutLog, $approvedLongAgo, $neverReviewed], inOrder: true)
+        ->sortTable('last_review', 'asc')
+        ->assertCanSeeTableRecords([$neverReviewed, $approvedLongAgo, $approvedWithoutLog, $rejectedThenResubmitted], inOrder: true);
 });

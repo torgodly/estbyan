@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -123,10 +124,60 @@ class MedicalRegistration extends Model
             return $logs;
         }
 
+        $fallback = $this->reviewLogFromCurrentStatus();
+
+        return $fallback === null ? $logs : collect([$fallback]);
+    }
+
+    public function latestReviewLog(): HasOne
+    {
+        return $this->hasOne(RegistrationReviewLog::class)->latestOfMany();
+    }
+
+    /**
+     * The most recent approve or decline, falling back to the request's own review fields.
+     */
+    public function lastReview(): ?RegistrationReviewLog
+    {
+        return $this->latestReviewLog ?? $this->reviewLogFromCurrentStatus();
+    }
+
+    /**
+     * Order by when the request was last approved or declined; never-reviewed requests have no date.
+     *
+     * @param  Builder<MedicalRegistration>  $query
+     * @return Builder<MedicalRegistration>
+     */
+    public function scopeOrderByLastReview(Builder $query, string $direction = 'asc'): Builder
+    {
+        $latestLogAt = RegistrationReviewLog::query()
+            ->select('created_at')
+            ->whereColumn('registration_review_logs.medical_registration_id', $this->qualifyColumn('id'))
+            ->orderByDesc('id')
+            ->limit(1);
+
+        return $query->orderByRaw(
+            sprintf(
+                'COALESCE((%s), CASE WHEN %s IN (?, ?) THEN %s END) %s',
+                $latestLogAt->toSql(),
+                $this->qualifyColumn('status'),
+                $this->qualifyColumn('reviewed_at'),
+                $direction === 'desc' ? 'desc' : 'asc',
+            ),
+            [
+                ...$latestLogAt->getBindings(),
+                RegistrationStatus::Approved->value,
+                RegistrationStatus::Declined->value,
+            ],
+        );
+    }
+
+    private function reviewLogFromCurrentStatus(): ?RegistrationReviewLog
+    {
         if (! $this->status instanceof RegistrationStatus
             || ! in_array($this->status, [RegistrationStatus::Approved, RegistrationStatus::Declined], true)
             || $this->reviewed_at === null) {
-            return $logs;
+            return null;
         }
 
         $fallback = new RegistrationReviewLog([
@@ -138,7 +189,7 @@ class MedicalRegistration extends Model
         $fallback->created_at = $this->reviewed_at;
         $fallback->setRelation('user', $this->reviewer);
 
-        return collect([$fallback]);
+        return $fallback;
     }
 
     public function beneficiaries(): HasMany
