@@ -20,8 +20,15 @@ trait HasInsuranceCardPrint
         return 'طُبعت · '.$this->card_printed_at->format('Y-m-d');
     }
 
+    /**
+     * Keeps the first print time so rescans (e.g. at delivery) do not move the card into a later print period.
+     */
     public function markCardPrinted(?DateTimeInterface $printedAt = null): void
     {
+        if ($this->cardIsPrinted()) {
+            return;
+        }
+
         $this->forceFill([
             'card_printed_at' => $printedAt ?? now(),
         ])->save();

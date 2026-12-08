@@ -58,7 +58,7 @@ class InsuranceCardPrintMarker
 
     private function markBeneficiary(Beneficiary $beneficiary): void
     {
-        $printedAt = now();
+        $printedAt = $beneficiary->card_printed_at ?? now();
 
         $beneficiary->markCardPrinted($printedAt);
 
@@ -69,6 +69,7 @@ class InsuranceCardPrintMarker
         Beneficiary::query()
             ->where('card_number', $beneficiary->card_number)
             ->whereKeyNot($beneficiary->id)
+            ->whereNull('card_printed_at')
             ->update(['card_printed_at' => $printedAt]);
     }
 

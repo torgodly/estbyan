@@ -240,3 +240,19 @@ it('shows a client-side cache clear control on the scan page', function () {
         ->assertSee('حذف الذاكرة')
         ->assertSeeHtml('estbyan.scan-insurance-cards');
 });
+
+it('keeps the first print time when an already printed card is scanned again', function () {
+    $support = User::factory()->smartCare()->create();
+    $registration = MedicalRegistration::factory()->submitted()->create();
+    $printedLastWeek = now()->subWeek()->startOfSecond();
+    $registration->employee->forceFill(['card_printed_at' => $printedLastWeek])->save();
+
+    $this->actingAs($support);
+
+    Livewire::test(ScanInsuranceCards::class)
+        ->set('scan', $registration->employee->card_number)
+        ->call('scanCard')
+        ->call('markScannedPrinted');
+
+    expect($registration->employee->fresh()->card_printed_at->equalTo($printedLastWeek))->toBeTrue();
+});

@@ -11,6 +11,7 @@ use App\Models\Beneficiary;
 use App\Models\Employee;
 use App\Models\MedicalRegistration;
 use App\Models\User;
+use App\Support\PrintedEmployeesPeriodExport;
 use Livewire\Livewire;
 
 function markFamilyCardsPrinted(MedicalRegistration $registration): void
@@ -254,4 +255,34 @@ it('refuses an administration delivery without a known administration', function
         ->assertNotified('حدّد الإدارة التي استلمت البطاقات');
 
     expect($registration->employee->fresh()->cardsAreDelivered())->toBeFalse();
+});
+
+it('keeps the original print time when a family printed last week is delivered today', function () {
+    $east = User::factory()->cardDelivery()->create();
+    $registration = MedicalRegistration::factory()->submitted()->create(['gender' => Gender::Male]);
+    $spouse = Beneficiary::factory()->create([
+        'medical_registration_id' => $registration->id,
+        'relationship' => BeneficiaryRelationship::Spouse,
+    ]);
+    $printedLastWeek = now()->subWeek()->startOfSecond();
+
+    $this->travelTo($printedLastWeek, function () use ($registration): void {
+        markFamilyCardsPrinted($registration);
+    });
+
+    $this->actingAs($east);
+
+    Livewire::test(DeliverInsuranceCards::class)
+        ->set('scan', $registration->employee->card_number)
+        ->call('scanCard')
+        ->set('scan', $spouse->card_number)
+        ->call('scanCard')
+        ->call('markDelivered', CardDeliveryRecipient::Employee->value);
+
+    $employee = $registration->employee->fresh();
+
+    expect($employee->cardsAreDelivered())->toBeTrue()
+        ->and($employee->card_printed_at->equalTo($printedLastWeek))->toBeTrue()
+        ->and($spouse->fresh()->card_printed_at->equalTo($printedLastWeek))->toBeTrue()
+        ->and(PrintedEmployeesPeriodExport::query(now()->toDateString(), now()->toDateString())->count())->toBe(0);
 });
